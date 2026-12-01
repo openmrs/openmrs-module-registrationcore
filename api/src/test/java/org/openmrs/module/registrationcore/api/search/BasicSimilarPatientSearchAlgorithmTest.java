@@ -14,6 +14,9 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertThat;
 
 import java.util.Date;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Calendar;
 import java.util.List;
 
 import org.junit.Before;
@@ -67,20 +70,34 @@ public class BasicSimilarPatientSearchAlgorithmTest extends BaseRegistrationCore
 	}
 	
 	@Test
-	public void findSimilarPatients_shouldFindByAnEstimatedBirthdateWithinAYear() throws Exception {
+	public void findSimilarPatients_shouldGiveAFiniteScoreForTheSameBirthdate() throws Exception {
 		Person existingPatient = personService.getPerson(17);
-		long sixMonths = 3600000L * 24 * 183;
-		
 		Patient patient = new Patient();
-		patient.setBirthdate(new Date(existingPatient.getBirthdate().getTime() - sixMonths));
-		assertThat(patientSearch.findSimilarPatients(patient, null, null, 10).size(), is(0));
+		patient.setBirthdate(existingPatient.getBirthdate());
 		
-		patient.setBirthdateEstimated(true);
 		List<PatientAndMatchQuality> results = patientSearch.findSimilarPatients(patient, null, null, 10);
+		
+		assertThat(results.size(), is(1));
+		assertThat(Double.isInfinite(results.get(0).getScore()), is(false));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldFindByAnEstimatedAgeInOtherDataPoints() throws Exception {
+		Person existingPatient = personService.getPerson(17);
+		Calendar birthdate = Calendar.getInstance();
+		birthdate.setTime(existingPatient.getBirthdate());
+		int age = Calendar.getInstance().get(Calendar.YEAR) - birthdate.get(Calendar.YEAR);
+		
+		Map<String, Object> otherDataPoints = new HashMap<String, Object>();
+		otherDataPoints.put("birthdateYears", age);
+		List<PatientAndMatchQuality> results = patientSearch.findSimilarPatients(new Patient(), otherDataPoints, null, 10);
 		
 		assertThat(results.size(), is(1));
 		assertThat(results.get(0).getPatient(), is(existingPatient));
 		assertThat(results.get(0).getMatchedFields().contains("birthdate"), is(true));
+		
+		otherDataPoints.put("birthdateYears", age + 5);
+		assertThat(patientSearch.findSimilarPatients(new Patient(), otherDataPoints, null, 10).size(), is(0));
 	}
 	
 	/**

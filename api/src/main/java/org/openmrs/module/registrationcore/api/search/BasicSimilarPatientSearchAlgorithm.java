@@ -10,6 +10,7 @@
 package org.openmrs.module.registrationcore.api.search;
 
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -50,8 +51,9 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 	public long birthdateRangePeriod = TWO_WEEKS;
 	
 	/**
-	 * The range used instead of {@link #birthdateRangePeriod} when the birthdate being searched for is
-	 * estimated, for example worked out from an age, since it can then be up to a year out.
+	 * The range used instead of {@link #birthdateRangePeriod} when there is no birthdate and an
+	 * estimated age is passed as "birthdateYears" or "birthdateMonths" in otherDataPoints, since the
+	 * birthdate worked out from it can be up to a year out.
 	 */
 	public long estimatedBirthdateRangePeriod = 3600000L * 24 * 366;
 	
@@ -119,10 +121,15 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 			criteria.add(Restrictions.eq("gender", patient.getGender()));
 		}
 		
-		if (patient.getBirthdate() != null) {
+		Date birthdate = patient.getBirthdate();
+		long birthdatePeriod = birthdateRangePeriod;
+		if (birthdate == null) {
+			birthdate = getEstimatedBirthdate(otherDataPoints);
+			birthdatePeriod = estimatedBirthdateRangePeriod;
+		}
+		if (birthdate != null) {
 			hasCriteria = true;
-			Date birthdate = patient.getBirthdate();
-			addDateWithinPeriodRestriction(criteria, birthdate, getBirthdateRangePeriod(patient));
+			addDateWithinPeriodRestriction(criteria, birthdate, birthdatePeriod);
 		}
 		
 		if (patient.getNames() != null && !patient.getNames().isEmpty()) {
@@ -181,12 +188,13 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 			
 			double score = 0;
 			
-			if (patient.getBirthdate() != null && match.getBirthdate() != null) {
-				long birthdateDistance = Math.abs(patient.getBirthdate().getTime() - match.getBirthdate().getTime());
-				if (birthdateDistance < getBirthdateRangePeriod(patient)) {
+			if (birthdate != null && match.getBirthdate() != null) {
+				long birthdateDistance = Math.abs(birthdate.getTime() - match.getBirthdate().getTime());
+				if (birthdateDistance < birthdatePeriod) {
 					matchedFields.add("birthdate");
 				}
-				double birthdateScore = 1.0 / Math.log((1.0 + birthdateDistance));
+				// a distance of 0 would make the score infinite, which isn't a number in JSON; treat it as 1 ms
+				double birthdateScore = 1.0 / Math.log(1.0 + Math.max(birthdateDistance, 1));
 				score += birthdateScore;
 			}
 			
@@ -286,8 +294,24 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 	 * @param date
 	 * @param period
 	 */
-	private long getBirthdateRangePeriod(Patient patient) {
-		return Boolean.TRUE.equals(patient.getBirthdateEstimated()) ? estimatedBirthdateRangePeriod : birthdateRangePeriod;
+	/**
+	 * @return the birthdate worked out from "birthdateYears" or "birthdateMonths" in otherDataPoints,
+	 *         the same way {@link BasicExactPatientSearchAlgorithm} does, or null if neither is given
+	 */
+	private Date getEstimatedBirthdate(Map<String, Object> otherDataPoints) {
+		if (otherDataPoints == null) {
+			return null;
+		}
+		Calendar calendar = Calendar.getInstance();
+		if (otherDataPoints.get("birthdateYears") != null) {
+			calendar.add(Calendar.YEAR, -(Integer) otherDataPoints.get("birthdateYears"));
+			return calendar.getTime();
+		}
+		if (otherDataPoints.get("birthdateMonths") != null) {
+			calendar.add(Calendar.MONTH, -(Integer) otherDataPoints.get("birthdateMonths"));
+			return calendar.getTime();
+		}
+		return null;
 	}
 	
 	public void addDateWithinPeriodRestriction(Criteria criteria, Date date, long period) {

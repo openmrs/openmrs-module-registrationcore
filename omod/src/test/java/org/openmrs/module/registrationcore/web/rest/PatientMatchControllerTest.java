@@ -10,18 +10,21 @@
 package org.openmrs.module.registrationcore.web.rest;
 
 import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThat;
 import static org.junit.Assert.assertTrue;
 
+import java.time.LocalDate;
+import java.time.Period;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.Before;
 import org.junit.Test;
-import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.context.ContextAuthenticationException;
 import org.openmrs.module.webservices.rest.SimpleObject;
-import org.openmrs.module.webservices.rest.web.response.IllegalRequestException;
+import org.openmrs.module.webservices.rest.web.response.InvalidSearchException;
 import org.openmrs.module.webservices.rest.web.v1_0.controller.RestControllerTestUtils;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -37,10 +40,11 @@ public class PatientMatchControllerTest extends RestControllerTestUtils {
 		executeDataSet("patients_dataset.xml");
 	}
 	
-	private SimpleObject post(String json) throws Exception {
-		MockHttpServletRequest request = request(RequestMethod.POST, URI);
-		request.setContent(json.getBytes("UTF-8"));
-		request.setContentType("application/json");
+	private SimpleObject get(String... parameters) throws Exception {
+		MockHttpServletRequest request = request(RequestMethod.GET, URI);
+		for (int i = 0; i < parameters.length; i += 2) {
+			request.addParameter(parameters[i], parameters[i + 1]);
+		}
 		return deserialize(handle(request));
 	}
 	
@@ -50,83 +54,94 @@ public class PatientMatchControllerTest extends RestControllerTestUtils {
 	}
 	
 	@SuppressWarnings("unchecked")
-	private String patientUuid(Map<String, Object> result) {
-		return (String) ((Map<String, Object>) result.get("patient")).get("uuid");
+	private Map<String, Object> patient(Map<String, Object> result) {
+		return (Map<String, Object>) result.get("patient");
 	}
 	
 	@Test
-	public void shouldReturnTheMatchingPatientWithItsMatchDetails() throws Exception {
-		SimpleObject response = post("{\"givenName\":\"Jarus\",\"middleName\":\"Agemba\",\"familyName\":\"Rapondi\","
-		        + "\"gender\":\"M\",\"birthdate\":\"1974-11-02\",\"address\":{\"cityVillage\":\"Shiseso\"}}");
+	public void shouldReturnTheMatchingPatientWithItsScoreAndMatchedFields() throws Exception {
+		List<Map<String, Object>> results = results(get("givenName", "Jarus", "familyName", "Rapondi", "gender", "M",
+		    "birthdate", "1974-11-02", "cityVillage", "Shiseso"));
 		
-		List<Map<String, Object>> results = results(response);
 		assertThat(results.size(), is(1));
 		Map<String, Object> match = results.get(0);
-		assertThat(patientUuid(match), is(JARUS_UUID));
-		assertTrue(match.containsKey("score"));
-		assertTrue(match.get("matchedFields") instanceof List);
-		assertTrue(match.get("fieldResults") instanceof List);
+		assertThat(patient(match).get("uuid"), is((Object) JARUS_UUID));
+		assertTrue(match.get("score") instanceof Number);
+		List<?> matchedFields = (List<?>) match.get("matchedFields");
+		assertTrue(matchedFields.contains("names.givenName"));
+		assertTrue(matchedFields.contains("birthdate"));
 	}
 	
 	@Test
-	public void shouldFindAPatientFromTheStartOfTheirNamesByDefault() throws Exception {
-		SimpleObject response = post("{\"givenName\":\"Jar\",\"familyName\":\"Rap\"}");
+	public void shouldFindAPatientFromTheStartOfTheirNames() throws Exception {
+		List<Map<String, Object>> results = results(get("givenName", "Jar", "familyName", "Rap"));
 		
-		List<Map<String, Object>> results = results(response);
 		assertThat(results.size(), is(1));
-		assertThat(patientUuid(results.get(0)), is(JARUS_UUID));
-		assertTrue(((List<?>) results.get(0).get("matchedFields")).contains("names.familyName"));
-	}
-	
-	@Test
-	public void shouldUseThePreciseSearchWhenAsked() throws Exception {
-		SimpleObject response = post("{\"givenName\":\"Jarus\",\"middleName\":\"Agemba\",\"familyName\":\"Rapondi\","
-		        + "\"gender\":\"M\",\"birthdate\":\"1974-11-02\",\"mode\":\"precise\"}");
-		
-		List<Map<String, Object>> results = results(response);
-		assertThat(results.size(), is(1));
-		assertThat(patientUuid(results.get(0)), is(JARUS_UUID));
-	}
-	
-	@Test
-	public void shouldReturnNoResultsWhenNobodyMatches() throws Exception {
-		SimpleObject response = post("{\"givenName\":\"New\",\"middleName\":\"User\",\"familyName\":\"User\","
-		        + "\"gender\":\"F\",\"birthdate\":\"2001-01-01\"}");
-		
-		assertThat(results(response).size(), is(0));
+		assertThat(patient(results.get(0)).get("uuid"), is((Object) JARUS_UUID));
 	}
 	
 	@Test
 	public void shouldMatchOnAnEstimatedAge() throws Exception {
-		int age = java.time.Period.between(java.time.LocalDate.of(1974, 11, 2), java.time.LocalDate.now()).getYears();
-		SimpleObject response = post("{\"givenName\":\"Jarus\",\"middleName\":\"Agemba\",\"familyName\":\"Rapondi\","
-		        + "\"gender\":\"M\",\"age\":" + age + "}");
+		int age = Period.between(LocalDate.of(1974, 11, 2), LocalDate.now()).getYears();
+		List<Map<String, Object>> results = results(
+		    get("givenName", "Jarus", "gender", "M", "birthdateYears", String.valueOf(age)));
 		
-		List<Map<String, Object>> results = results(response);
 		assertThat(results.size(), is(1));
-		assertThat(patientUuid(results.get(0)), is(JARUS_UUID));
+		assertThat(patient(results.get(0)).get("uuid"), is((Object) JARUS_UUID));
+		assertTrue(((List<?>) results.get(0).get("matchedFields")).contains("birthdate"));
 	}
 	
 	@Test
-	public void shouldCapTheNumberOfResults() throws Exception {
-		SimpleObject response = post("{\"gender\":\"M\",\"mode\":\"fast\",\"maxResults\":1}");
+	public void shouldReturnNoResultsWhenNobodyMatches() throws Exception {
+		assertThat(results(get("givenName", "Nobody", "familyName", "Atall", "gender", "F")).size(), is(0));
+	}
+	
+	@Test
+	public void shouldReturnAtMostMaxResults() throws Exception {
+		assertTrue(results(get("gender", "M", "maxResults", "1")).size() <= 1);
+	}
+	
+	@Test
+	public void shouldUseTheRequestedRepresentation() throws Exception {
+		List<Map<String, Object>> results = results(get("givenName", "Jarus", "familyName", "Rapondi", "v", "ref"));
 		
-		assertTrue(results(response).size() <= 1);
+		assertTrue(patient(results.get(0)).containsKey("display"));
+		assertFalse(patient(results.get(0)).containsKey("person"));
 	}
 	
-	@Test(expected = IllegalRequestException.class)
-	public void shouldRejectAnUnknownMode() throws Exception {
-		post("{\"givenName\":\"Jarus\",\"mode\":\"fuzzy\"}");
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectAnUnknownParameter() throws Exception {
+		get("givenName", "Jarus", "age", "50");
 	}
 	
-	@Test(expected = IllegalRequestException.class)
-	public void shouldRejectANonNumericAge() throws Exception {
-		post("{\"givenName\":\"Jarus\",\"age\":\"fifty\"}");
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectARequestWithoutSearchFields() throws Exception {
+		get("maxResults", "5");
+	}
+	
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectABirthdateThatIsNotIso8601() throws Exception {
+		get("givenName", "Jarus", "birthdate", "02/11/1974");
+	}
+	
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectACutoffThatIsNotANumber() throws Exception {
+		get("givenName", "Jarus", "cutoff", "high");
+	}
+	
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectAMaxResultsThatIsNotANumber() throws Exception {
+		get("givenName", "Jarus", "maxResults", "ten");
+	}
+	
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectAnEstimatedAgeThatIsNotAWholeNumber() throws Exception {
+		get("givenName", "Jarus", "birthdateYears", "fifty");
 	}
 	
 	@Test(expected = ContextAuthenticationException.class)
 	public void shouldRequireThePrivilegeToViewPatients() throws Exception {
 		Context.logout();
-		post("{\"givenName\":\"Jarus\",\"familyName\":\"Rapondi\"}");
+		get("givenName", "Jarus", "familyName", "Rapondi");
 	}
 }
