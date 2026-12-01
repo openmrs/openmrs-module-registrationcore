@@ -66,6 +66,23 @@ public class BasicSimilarPatientSearchAlgorithmTest extends BaseRegistrationCore
 		assertThat(foundPatient, is(existingPatient));
 	}
 	
+	@Test
+	public void findSimilarPatients_shouldFindByAnEstimatedBirthdateWithinAYear() throws Exception {
+		Person existingPatient = personService.getPerson(17);
+		long sixMonths = 3600000L * 24 * 183;
+		
+		Patient patient = new Patient();
+		patient.setBirthdate(new Date(existingPatient.getBirthdate().getTime() - sixMonths));
+		assertThat(patientSearch.findSimilarPatients(patient, null, null, 10).size(), is(0));
+		
+		patient.setBirthdateEstimated(true);
+		List<PatientAndMatchQuality> results = patientSearch.findSimilarPatients(patient, null, null, 10);
+		
+		assertThat(results.size(), is(1));
+		assertThat(results.get(0).getPatient(), is(existingPatient));
+		assertThat(results.get(0).getMatchedFields().contains("birthdate"), is(true));
+	}
+	
 	/**
 	 * @see BasicSimilarPatientSearchAlgorithm#findSimilarPatients(Patient,Integer)
 	 * @verifies find by exact country and exact city

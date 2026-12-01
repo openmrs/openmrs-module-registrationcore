@@ -50,11 +50,13 @@ import org.springframework.web.bind.annotation.ResponseBody;
  *   "givenName": "Jarus", "middleName": "Agemba", "familyName": "Rapondi",
  *   "gender": "M", "birthdate": "1974-11-02",
  *   "address": { "cityVillage": "Shiseso" },
- *   "mode": "precise", "maxResults": 10
+ *   "mode": "fast", "maxResults": 10
  * }
  * </pre> Instead of {@code birthdate}, an estimated age can be sent as {@code "age": 50}; the
- * search then uses an estimated birthdate of that many years ago. {@code mode} is {@code precise}
- * (the default) or {@code fast}, which select the configured precise and fast search algorithms.
+ * search then uses an estimated birthdate of that many years ago. {@code mode} is {@code fast} (the
+ * default) or {@code precise}, which select the configured fast and precise search algorithms. The
+ * fast one is {@code BasicSimilarPatientSearchAlgorithm} unless configured otherwise. It matches
+ * names by how they start, so it suits checking while the form is being filled in.
  */
 @Controller
 @RequestMapping(value = "/rest/" + RestConstants.VERSION_1 + "/registrationcore/patientmatch")
@@ -74,7 +76,7 @@ public class PatientMatchController {
 		Context.requirePrivilege(PrivilegeConstants.GET_PATIENTS);
 		
 		String requestedMode = getString(request, "mode");
-		String mode = requestedMode != null ? requestedMode : MODE_PRECISE;
+		String mode = requestedMode != null ? requestedMode : MODE_FAST;
 		if (!MODE_PRECISE.equals(mode) && !MODE_FAST.equals(mode)) {
 			throw new IllegalRequestException("mode must be either '" + MODE_PRECISE + "' or '" + MODE_FAST + "'");
 		}

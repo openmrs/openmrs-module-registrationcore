@@ -69,6 +69,26 @@ public class PatientMatchControllerTest extends RestControllerTestUtils {
 	}
 	
 	@Test
+	public void shouldFindAPatientFromTheStartOfTheirNamesByDefault() throws Exception {
+		SimpleObject response = post("{\"givenName\":\"Jar\",\"familyName\":\"Rap\"}");
+		
+		List<Map<String, Object>> results = results(response);
+		assertThat(results.size(), is(1));
+		assertThat(patientUuid(results.get(0)), is(JARUS_UUID));
+		assertTrue(((List<?>) results.get(0).get("matchedFields")).contains("names.familyName"));
+	}
+	
+	@Test
+	public void shouldUseThePreciseSearchWhenAsked() throws Exception {
+		SimpleObject response = post("{\"givenName\":\"Jarus\",\"middleName\":\"Agemba\",\"familyName\":\"Rapondi\","
+		        + "\"gender\":\"M\",\"birthdate\":\"1974-11-02\",\"mode\":\"precise\"}");
+		
+		List<Map<String, Object>> results = results(response);
+		assertThat(results.size(), is(1));
+		assertThat(patientUuid(results.get(0)), is(JARUS_UUID));
+	}
+	
+	@Test
 	public void shouldReturnNoResultsWhenNobodyMatches() throws Exception {
 		SimpleObject response = post("{\"givenName\":\"New\",\"middleName\":\"User\",\"familyName\":\"User\","
 		        + "\"gender\":\"F\",\"birthdate\":\"2001-01-01\"}");

@@ -49,6 +49,12 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 	
 	public long birthdateRangePeriod = TWO_WEEKS;
 	
+	/**
+	 * The range used instead of {@link #birthdateRangePeriod} when the birthdate being searched for is
+	 * estimated, for example worked out from an age, since it can then be up to a year out.
+	 */
+	public long estimatedBirthdateRangePeriod = 3600000L * 24 * 366;
+	
 	@Autowired
 	public BasicSimilarPatientSearchAlgorithm(@Qualifier("dbSessionFactory") DbSessionFactory sessionFactory) {
 		this.sessionFactory = sessionFactory;
@@ -116,7 +122,7 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 		if (patient.getBirthdate() != null) {
 			hasCriteria = true;
 			Date birthdate = patient.getBirthdate();
-			addDateWithinPeriodRestriction(criteria, birthdate, birthdateRangePeriod);
+			addDateWithinPeriodRestriction(criteria, birthdate, getBirthdateRangePeriod(patient));
 		}
 		
 		if (patient.getNames() != null && !patient.getNames().isEmpty()) {
@@ -177,7 +183,7 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 			
 			if (patient.getBirthdate() != null && match.getBirthdate() != null) {
 				long birthdateDistance = Math.abs(patient.getBirthdate().getTime() - match.getBirthdate().getTime());
-				if (birthdateDistance < birthdateRangePeriod) {
+				if (birthdateDistance < getBirthdateRangePeriod(patient)) {
 					matchedFields.add("birthdate");
 				}
 				double birthdateScore = 1.0 / Math.log((1.0 + birthdateDistance));
@@ -280,6 +286,10 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 	 * @param date
 	 * @param period
 	 */
+	private long getBirthdateRangePeriod(Patient patient) {
+		return Boolean.TRUE.equals(patient.getBirthdateEstimated()) ? estimatedBirthdateRangePeriod : birthdateRangePeriod;
+	}
+	
 	public void addDateWithinPeriodRestriction(Criteria criteria, Date date, long period) {
 		Date low = new Date(date.getTime() - period);
 		Date high = new Date(date.getTime() + period);
