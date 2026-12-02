@@ -28,6 +28,7 @@ import org.openmrs.PersonAddress;
 import org.openmrs.PersonName;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.registrationcore.api.RegistrationCoreService;
+import org.openmrs.module.registrationcore.api.search.FieldMatchResult;
 import org.openmrs.module.registrationcore.api.search.PatientAndMatchQuality;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.openmrs.module.webservices.rest.web.ConversionUtil;
@@ -44,7 +45,8 @@ import org.springframework.web.bind.annotation.ResponseBody;
 /**
  * Finds existing patients who may be the same person as a patient being registered, using the
  * configured fast similar patient search ({@code BasicSimilarPatientSearchAlgorithm} by default),
- * and returns each match with its score and matched fields.
+ * and returns each match with its score, matched fields and the comparison result for each field
+ * ({@code fieldResults}).
  * <p>
  * Example:
  * {@code GET /ws/rest/v1/registrationcore/patientmatch?givenName=Jar&familyName=Rap&gender=M}
@@ -130,12 +132,22 @@ public class PatientMatchController {
 			        : Collections.<String> emptyList();
 			results.add(
 			    new SimpleObject().add("patient", ConversionUtil.convertToRepresentation(match.getPatient(), representation))
-			            .add("score", match.getScore()).add("matchedFields", matchedFields));
+			            .add("score", match.getScore()).add("matchedFields", matchedFields)
+			            .add("fieldResults", toFieldResults(match.getFieldResults())));
 			if (results.size() == maxResults) {
 				break;
 			}
 		}
 		return new SimpleObject().add("results", results);
+	}
+	
+	private List<SimpleObject> toFieldResults(List<FieldMatchResult> fieldResults) {
+		List<SimpleObject> results = new ArrayList<SimpleObject>();
+		for (FieldMatchResult result : fieldResults) {
+			results.add(new SimpleObject().add("field", result.getField()).add("status", result.getStatus().name())
+			        .add("score", result.getScore()));
+		}
+		return results;
 	}
 	
 	private Patient toPatient(HttpServletRequest request) {

@@ -72,6 +72,41 @@ public class PatientMatchControllerTest extends RestControllerTestUtils {
 		assertTrue(matchedFields.contains("birthdate"));
 	}
 	
+	@SuppressWarnings("unchecked")
+	private String status(Map<String, Object> result, String field) {
+		for (Map<String, Object> fieldResult : (List<Map<String, Object>>) result.get("fieldResults")) {
+			if (field.equals(fieldResult.get("field"))) {
+				assertTrue(fieldResult.get("score") instanceof Number);
+				return (String) fieldResult.get("status");
+			}
+		}
+		return null;
+	}
+	
+	@Test
+	public void shouldReturnTheResultForEachFieldSearchedOn() throws Exception {
+		Map<String, Object> match = results(get("givenName", "Jarus", "familyName", "Rapondi", "gender", "M", "birthdate",
+		    "1974-11-02", "cityVillage", "Shiseso")).get(0);
+		
+		assertThat(((List<?>) match.get("fieldResults")).size(), is(4));
+		assertThat(status(match, "name"), is("MATCH"));
+		assertThat(status(match, "gender"), is("MATCH"));
+		// the same day, but Jarus's recorded birthdate is estimated
+		assertThat(status(match, "birthdate"), is("SIMILAR"));
+		assertThat(status(match, "address"), is("MATCH"));
+	}
+	
+	@Test
+	public void shouldReturnSimilarForAPartialNameAndAnEstimatedAge() throws Exception {
+		int age = Period.between(LocalDate.of(1974, 11, 2), LocalDate.now()).getYears();
+		Map<String, Object> match = results(
+		    get("givenName", "Jar", "familyName", "Rap", "birthdateYears", String.valueOf(age))).get(0);
+		
+		assertThat(((List<?>) match.get("fieldResults")).size(), is(2));
+		assertThat(status(match, "name"), is("SIMILAR"));
+		assertThat(status(match, "birthdate"), is("SIMILAR"));
+	}
+	
 	@Test
 	public void shouldFindAPatientFromTheStartOfTheirNames() throws Exception {
 		List<Map<String, Object>> results = results(get("givenName", "Jar", "familyName", "Rap"));
