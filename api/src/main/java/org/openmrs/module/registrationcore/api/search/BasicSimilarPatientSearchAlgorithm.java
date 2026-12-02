@@ -282,22 +282,15 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 		
 		FieldMatchStatus nameStatus = null;
 		for (PersonName patientName : patient.getNames()) {
-			nameStatus = closer(nameStatus, compareName(patientName, match));
+			nameStatus = FieldComparisons.closer(nameStatus, compareName(patientName, match));
 		}
 		if (nameStatus != null) {
 			fieldResults.add(new FieldMatchResult(FieldMatchResult.NAME, nameStatus, nameScore));
 		}
 		
 		if (!StringUtils.isBlank(patient.getGender())) {
-			FieldMatchStatus genderStatus;
-			if (StringUtils.isBlank(match.getGender())) {
-				genderStatus = FieldMatchStatus.MISSING;
-			} else if (patient.getGender().equalsIgnoreCase(match.getGender())) {
-				genderStatus = FieldMatchStatus.MATCH;
-			} else {
-				genderStatus = FieldMatchStatus.DIFFERENT;
-			}
-			fieldResults.add(new FieldMatchResult(FieldMatchResult.GENDER, genderStatus, 0));
+			fieldResults.add(new FieldMatchResult(FieldMatchResult.GENDER,
+			        FieldComparisons.compareGender(patient.getGender(), match.getGender()), 0));
 		}
 		
 		if (birthdate != null) {
@@ -317,7 +310,7 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 		
 		FieldMatchStatus addressStatus = null;
 		for (PersonAddress patientAddress : patient.getAddresses()) {
-			addressStatus = closer(addressStatus, compareAddress(patientAddress, match));
+			addressStatus = FieldComparisons.closer(addressStatus, compareAddress(patientAddress, match));
 		}
 		if (addressStatus != null) {
 			fieldResults.add(new FieldMatchResult(FieldMatchResult.ADDRESS, addressStatus, addressScore));
@@ -327,19 +320,19 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 	}
 	
 	/**
-	 * @return the closest status over the match's names (see {@link #compareParts}), MISSING if it has
-	 *         none of the parts searched on, or null if the searched name is blank
+	 * @return the closest status over the match's names (see {@link FieldComparisons#compareParts}),
+	 *         MISSING if it has none of the parts searched on, or null if the searched name is blank
 	 */
 	private FieldMatchStatus compareName(PersonName patientName, Patient match) {
 		String[] searched = { patientName.getGivenName(), patientName.getMiddleName(), patientName.getFamilyName() };
-		if (allBlank(searched)) {
+		if (FieldComparisons.allBlank(searched)) {
 			return null;
 		}
 		FieldMatchStatus status = FieldMatchStatus.MISSING;
 		for (PersonName matchName : match.getNames()) {
 			if (!matchName.getVoided()) {
 				String[] stored = { matchName.getGivenName(), matchName.getMiddleName(), matchName.getFamilyName() };
-				status = closer(status, compareParts(searched, stored, NAME_PREFIX_PARTS));
+				status = FieldComparisons.closer(status, FieldComparisons.compareParts(searched, stored, NAME_PREFIX_PARTS));
 			}
 		}
 		return status;
@@ -355,13 +348,14 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 	 */
 	private FieldMatchStatus compareAddress(PersonAddress patientAddress, Patient match) {
 		String[] searched = addressFields(patientAddress);
-		if (allBlank(searched)) {
+		if (FieldComparisons.allBlank(searched)) {
 			return null;
 		}
 		FieldMatchStatus status = FieldMatchStatus.MISSING;
 		for (PersonAddress matchAddress : match.getAddresses()) {
 			if (!matchAddress.getVoided()) {
-				status = closer(status, compareParts(searched, addressFields(matchAddress), ADDRESS_PREFIX_PARTS));
+				status = FieldComparisons.closer(status,
+				    FieldComparisons.compareParts(searched, addressFields(matchAddress), ADDRESS_PREFIX_PARTS));
 			}
 		}
 		return status;
@@ -374,69 +368,6 @@ public class BasicSimilarPatientSearchAlgorithm implements SimilarPatientSearchA
 	private static String[] addressFields(PersonAddress address) {
 		return new String[] { address.getCountry(), address.getStateProvince(), address.getCountyDistrict(),
 		        address.getCityVillage(), address.getPostalCode(), address.getAddress1(), address.getAddress2() };
-	}
-	
-	private static boolean allBlank(String[] values) {
-		for (String value : values) {
-			if (!StringUtils.isBlank(value)) {
-				return false;
-			}
-		}
-		return true;
-	}
-	
-	/**
-	 * Compares the parts that were searched on, ignoring case.
-	 *
-	 * @param prefix for each part, whether a stored value that starts with the searched one agrees with
-	 *            it, rather than only an equal one
-	 * @return MATCH if every searched part is stored and equal, SIMILAR if at least one agrees,
-	 *         DIFFERENT if none do, or MISSING if none of the searched parts is stored
-	 */
-	private static FieldMatchStatus compareParts(String[] searched, String[] stored, boolean[] prefix) {
-		int given = 0;
-		int compared = 0;
-		int equal = 0;
-		int agree = 0;
-		for (int i = 0; i < searched.length; i++) {
-			if (StringUtils.isBlank(searched[i])) {
-				continue;
-			}
-			given++;
-			if (StringUtils.isBlank(stored[i])) {
-				continue;
-			}
-			compared++;
-			String value = searched[i].trim().toLowerCase();
-			String storedValue = stored[i].trim().toLowerCase();
-			if (storedValue.equals(value)) {
-				equal++;
-				agree++;
-			} else if (prefix[i] && storedValue.startsWith(value)) {
-				agree++;
-			}
-		}
-		if (compared == 0) {
-			return FieldMatchStatus.MISSING;
-		}
-		if (equal == given) {
-			return FieldMatchStatus.MATCH;
-		}
-		return agree > 0 ? FieldMatchStatus.SIMILAR : FieldMatchStatus.DIFFERENT;
-	}
-	
-	/**
-	 * @return the closer of the two statuses (MATCH, then SIMILAR, DIFFERENT and MISSING), where null
-	 *         means no status yet
-	 */
-	private static FieldMatchStatus closer(FieldMatchStatus a, FieldMatchStatus b) {
-		if (a == null) {
-			return b;
-		}
-		if (b == null) {
-			return a;
-		}
-		return a.ordinal() <= b.ordinal() ? a : b;
 	}
 	
 	/**

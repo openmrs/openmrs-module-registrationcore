@@ -43,19 +43,22 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 /**
- * Finds existing patients who may be the same person as a patient being registered, using the
- * configured fast similar patient search ({@code BasicSimilarPatientSearchAlgorithm} by default),
- * and returns each match with its score, matched fields and the comparison result for each field
- * ({@code fieldResults}).
+ * Finds existing patients who may be the same person as a patient being registered, and returns
+ * each match with its score, matched fields and the comparison result for each field
+ * ({@code fieldResults}). By default it runs the configured fast similar patient search
+ * ({@code BasicSimilarPatientSearchAlgorithm} by default), which suits a check while the details
+ * are typed. With {@code mode=exact} it runs the configured precise search
+ * ({@code BasicExactPatientSearchAlgorithm} by default), for a last check before the patient is
+ * saved. The exact search doesn't score its matches, so their score is null.
  * <p>
  * Example:
  * {@code GET /ws/rest/v1/registrationcore/patientmatch?givenName=Jar&familyName=Rap&gender=M}
  * <p>
  * Accepted parameters are the patient's names, {@code gender}, {@code birthdate} (ISO 8601), an
  * estimated age as {@code birthdateYears} or {@code birthdateMonths} (passed to the search as other
- * data points), the address fields, {@code cutoff}, {@code maxResults} and {@code v}. Any other
- * parameter, a value that can't be read, or a request without any search fields is rejected with a
- * 400.
+ * data points), the address fields, {@code mode} ({@code fast} or {@code exact}), {@code cutoff},
+ * {@code maxResults} and {@code v}. Any other parameter, a value that can't be read, or a request
+ * without any search fields is rejected with a 400.
  */
 @Controller
 @RequestMapping(value = "/rest/" + RestConstants.VERSION_1 + "/registrationcore/patientmatch")
@@ -70,7 +73,14 @@ public class PatientMatchController {
 	private static final List<String> ADDRESS_FIELDS = Arrays.asList("address1", "address2", "cityVillage", "countyDistrict",
 	    "stateProvince", "country", "postalCode");
 	
+	static final String MODE_FAST = "fast";
+	
+	static final String MODE_EXACT = "exact";
+	
 	private static final List<String> ESTIMATED_AGE_FIELDS = Arrays.asList("birthdateYears", "birthdateMonths");
+	
+	private static final List<String> EXACT_SEARCH_FIELDS = Arrays.asList("givenName", "middleName", "familyName", "gender",
+	    "birthdate", "birthdateYears", "birthdateMonths");
 	
 	private static final Set<String> SEARCH_FIELDS = new HashSet<String>();
 	
@@ -83,7 +93,7 @@ public class PatientMatchController {
 		SEARCH_FIELDS.add("gender");
 		SEARCH_FIELDS.add("birthdate");
 		ACCEPTED_PARAMETERS.addAll(SEARCH_FIELDS);
-		ACCEPTED_PARAMETERS.addAll(Arrays.asList("cutoff", "maxResults", "v"));
+		ACCEPTED_PARAMETERS.addAll(Arrays.asList("mode", "cutoff", "maxResults", "v"));
 	}
 	
 	@RequestMapping(method = RequestMethod.GET)
@@ -107,6 +117,17 @@ public class PatientMatchController {
 			throw new InvalidSearchException("At least one of " + SEARCH_FIELDS + " is required");
 		}
 		
+		String mode = getString(request, "mode");
+		if (mode == null) {
+			mode = MODE_FAST;
+		} else if (!MODE_FAST.equals(mode) && !MODE_EXACT.equals(mode)) {
+			throw new InvalidSearchException("mode must be " + MODE_FAST + " or " + MODE_EXACT);
+		}
+		if (MODE_EXACT.equals(mode) && !hasAny(request, EXACT_SEARCH_FIELDS)) {
+			// the exact search doesn't use the address, so without these it would return anyone
+			throw new InvalidSearchException("mode=" + MODE_EXACT + " needs at least one of " + EXACT_SEARCH_FIELDS);
+		}
+		
 		Map<String, Object> otherDataPoints = new HashMap<String, Object>();
 		for (String field : ESTIMATED_AGE_FIELDS) {
 			Integer value = getWholeNumber(request, field, 0);
@@ -119,8 +140,11 @@ public class PatientMatchController {
 		int maxResults = requestedMaxResults != null ? Math.min(requestedMaxResults, MAX_RESULTS_LIMIT)
 		        : DEFAULT_MAX_RESULTS;
 		
-		List<PatientAndMatchQuality> matches = Context.getService(RegistrationCoreService.class)
-		        .findFastSimilarPatients(toPatient(request), otherDataPoints, cutoff, maxResults);
+		RegistrationCoreService service = Context.getService(RegistrationCoreService.class);
+		Patient patient = toPatient(request);
+		List<PatientAndMatchQuality> matches = MODE_EXACT.equals(mode)
+		        ? service.findPreciseSimilarPatients(patient, otherDataPoints, cutoff, maxResults)
+		        : service.findFastSimilarPatients(patient, otherDataPoints, cutoff, maxResults);
 		
 		Representation representation = getRepresentation(request);
 		List<SimpleObject> results = new ArrayList<SimpleObject>();

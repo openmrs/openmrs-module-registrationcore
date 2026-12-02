@@ -16,6 +16,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -142,6 +143,51 @@ public class PatientMatchControllerTest extends RestControllerTestUtils {
 		
 		assertTrue(patient(results.get(0)).containsKey("display"));
 		assertFalse(patient(results.get(0)).containsKey("person"));
+	}
+	
+	@Test
+	public void shouldRunTheExactSearchWhenAsked() throws Exception {
+		List<Map<String, Object>> results = results(
+		    get("mode", "exact", "givenName", "Jarus", "familyName", "Rapondi", "gender", "M", "birthdate", "1974-11-02"));
+		
+		assertThat(results.size(), is(1));
+		Map<String, Object> match = results.get(0);
+		assertThat(patient(match).get("uuid"), is((Object) JARUS_UUID));
+		assertThat(match.get("score"), is((Object) null));
+		assertThat((List<?>) match.get("matchedFields"), is((List<?>) Arrays.asList("personName", "gender", "birthdate")));
+		assertThat(((List<?>) match.get("fieldResults")).size(), is(3));
+		assertThat(status(match, "name"), is("MATCH"));
+		assertThat(status(match, "gender"), is("MATCH"));
+		// Jarus's recorded birthdate is estimated
+		assertThat(status(match, "birthdate"), is("SIMILAR"));
+	}
+	
+	@Test
+	public void shouldOnlyReportTheFieldsTheExactSearchWasGiven() throws Exception {
+		Map<String, Object> match = results(get("mode", "exact", "givenName", "Jarus", "familyName", "Rapondi")).get(0);
+		
+		assertThat((List<?>) match.get("matchedFields"), is((List<?>) Arrays.asList("personName")));
+		assertThat(((List<?>) match.get("fieldResults")).size(), is(1));
+	}
+	
+	@Test
+	public void shouldNotFindAPartialNameWithTheExactSearch() throws Exception {
+		assertThat(results(get("mode", "exact", "givenName", "Jar", "familyName", "Rap")).size(), is(0));
+	}
+	
+	@Test
+	public void shouldReturnAtMostMaxResultsFromTheExactSearch() throws Exception {
+		assertThat(results(get("mode", "exact", "gender", "M", "maxResults", "2")).size(), is(2));
+	}
+	
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectAnUnknownMode() throws Exception {
+		get("mode", "strict", "givenName", "Jarus");
+	}
+	
+	@Test(expected = InvalidSearchException.class)
+	public void shouldRejectAnExactSearchWithOnlyAnAddress() throws Exception {
+		get("mode", "exact", "cityVillage", "Shiseso");
 	}
 	
 	@Test(expected = InvalidSearchException.class)
