@@ -139,7 +139,6 @@
 	    <property name="globalPropertyListeners">
 	        <list value-type="org.openmrs.api.GlobalPropertyListener" merge="true">
 	            <bean class="${project.parent.groupId}.${project.parent.artifactId}.api.impl.RegistrationCoreServiceImpl" />
-	            <bean class="${project.parent.groupId}.${project.parent.artifactId}.api.mpi.common.MpiIdentifierTypeListener" />
 	        </list>
 	    </property>
 	</bean>

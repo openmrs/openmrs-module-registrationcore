@@ -16,7 +16,6 @@ import org.openmrs.module.DaemonToken;
 import org.openmrs.module.DaemonTokenAware;
 import org.openmrs.module.ModuleActivator;
 import org.openmrs.module.registrationcore.api.impl.PatientActionListener;
-import org.openmrs.module.registrationcore.api.mpi.common.MpiIdentifierTypeListener;
 
 import java.util.List;
 
@@ -52,12 +51,6 @@ public class RegistrationCoreActivator implements ModuleActivator, DaemonTokenAw
 	 * @see ModuleActivator#started()
 	 */
 	public void started() {
-		try {
-			MpiIdentifierTypeListener.createDefaultIdentifierTypeIfNeeded();
-		}
-		catch (Exception e) {
-			log.error("Failed to create the default MPI identifier type", e);
-		}
 		log.info("Registration Core Module started");
 	}
 	
