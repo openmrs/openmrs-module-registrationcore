@@ -9,11 +9,15 @@
  */
 package org.openmrs.module.registrationcore.api.search;
 
+import static org.hamcrest.Matchers.closeTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertThat;
 
 import java.util.Date;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Calendar;
 import java.util.List;
 
 import org.junit.Before;
@@ -64,6 +68,37 @@ public class BasicSimilarPatientSearchAlgorithmTest extends BaseRegistrationCore
 		assertThat(results.size(), is(1));
 		Patient foundPatient = results.iterator().next().getPatient();
 		assertThat(foundPatient, is(existingPatient));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldGiveAFiniteScoreForTheSameBirthdate() throws Exception {
+		Person existingPatient = personService.getPerson(17);
+		Patient patient = new Patient();
+		patient.setBirthdate(existingPatient.getBirthdate());
+		
+		List<PatientAndMatchQuality> results = patientSearch.findSimilarPatients(patient, null, null, 10);
+		
+		assertThat(results.size(), is(1));
+		assertThat(Double.isInfinite(results.get(0).getScore()), is(false));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldFindByAnEstimatedAgeInOtherDataPoints() throws Exception {
+		Person existingPatient = personService.getPerson(17);
+		Calendar birthdate = Calendar.getInstance();
+		birthdate.setTime(existingPatient.getBirthdate());
+		int age = Calendar.getInstance().get(Calendar.YEAR) - birthdate.get(Calendar.YEAR);
+		
+		Map<String, Object> otherDataPoints = new HashMap<String, Object>();
+		otherDataPoints.put("birthdateYears", age);
+		List<PatientAndMatchQuality> results = patientSearch.findSimilarPatients(new Patient(), otherDataPoints, null, 10);
+		
+		assertThat(results.size(), is(1));
+		assertThat(results.get(0).getPatient(), is(existingPatient));
+		assertThat(results.get(0).getMatchedFields().contains("birthdate"), is(true));
+		
+		otherDataPoints.put("birthdateYears", age + 5);
+		assertThat(patientSearch.findSimilarPatients(new Patient(), otherDataPoints, null, 10).size(), is(0));
 	}
 	
 	/**
@@ -149,6 +184,19 @@ public class BasicSimilarPatientSearchAlgorithmTest extends BaseRegistrationCore
 	}
 	
 	@Test
+	public void findSimilarPatients_shouldReturnAPatientWithMoreThanOneMatchingNameOnce() throws Exception {
+		Patient patient = new Patient();
+		PersonName name = new PersonName();
+		name.setGivenName("Kiptogom");
+		patient.addName(name);
+		
+		List<PatientAndMatchQuality> results = patientSearch.findSimilarPatients(patient, null, null, 10);
+		
+		// patients 17 and 98, who has five names given Kiptogom
+		assertThat(results.size(), is(2));
+	}
+	
+	@Test
 	public void findSimilarPatients_shouldReturnEmptyListIfNoDataToQueryOn() throws Exception {
 		Patient patient = new Patient();
 		assertThat(patientSearch.findSimilarPatients(patient, null, null, 10).size(), is(0));
@@ -175,5 +223,106 @@ public class BasicSimilarPatientSearchAlgorithmTest extends BaseRegistrationCore
 		assertThat(results.size(), is(1));
 		assertThat(results.get(0).getPatient().getPersonName().getGivenName(), is("Jarus"));
 		assertThat(results.get(0).getPatient().getPersonName().getFamilyName(), is("Rapondi"));
+	}
+	
+	private Patient kiptogom(String givenName, String familyName) {
+		Patient patient = new Patient();
+		PersonName name = new PersonName();
+		name.setGivenName(givenName);
+		name.setFamilyName(familyName);
+		patient.addName(name);
+		return patient;
+	}
+	
+	/**
+	 * @return the result for patient 17 (Kiptogom Klinsman Karayi), failing if there isn't one
+	 */
+	private PatientAndMatchQuality resultFor17(Patient patient, Map<String, Object> otherDataPoints) {
+		Person existingPatient = personService.getPerson(17);
+		for (PatientAndMatchQuality result : patientSearch.findSimilarPatients(patient, otherDataPoints, null, 50)) {
+			if (result.getPatient().equals(existingPatient)) {
+				return result;
+			}
+		}
+		throw new AssertionError("patient 17 was not found");
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldReportAMatchForEachFieldThatAgrees() throws Exception {
+		Person existingPatient = personService.getPerson(17);
+		Patient patient = kiptogom("Kiptogom", "Karayi");
+		patient.setGender("M");
+		patient.setBirthdate(existingPatient.getBirthdate());
+		PersonAddress address = new PersonAddress();
+		address.setCityVillage("Kabuiei");
+		patient.addAddress(address);
+		
+		PatientAndMatchQuality match = resultFor17(patient, null);
+		
+		assertThat(match.getFieldResults().size(), is(4));
+		assertThat(match.getFieldResult(FieldMatchResult.NAME).getStatus(), is(FieldMatchStatus.MATCH));
+		assertThat(match.getFieldResult(FieldMatchResult.NAME).getScore(), is(2.0));
+		assertThat(match.getFieldResult(FieldMatchResult.GENDER).getStatus(), is(FieldMatchStatus.MATCH));
+		assertThat(match.getFieldResult(FieldMatchResult.GENDER).getScore(), is(0.0));
+		assertThat(match.getFieldResult(FieldMatchResult.BIRTHDATE).getStatus(), is(FieldMatchStatus.MATCH));
+		assertThat(match.getFieldResult(FieldMatchResult.ADDRESS).getStatus(), is(FieldMatchStatus.MATCH));
+		assertThat(match.getFieldResult(FieldMatchResult.ADDRESS).getScore(), is(1.0));
+		double fieldScores = 0;
+		for (FieldMatchResult result : match.getFieldResults()) {
+			fieldScores += result.getScore();
+		}
+		assertThat(fieldScores, closeTo(match.getScore(), 0.000001));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldReportANameThatOnlyStartsTheSameAsSimilar() throws Exception {
+		PatientAndMatchQuality match = resultFor17(kiptogom("Kip", "kar"), null);
+		
+		assertThat(match.getFieldResult(FieldMatchResult.NAME).getStatus(), is(FieldMatchStatus.SIMILAR));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldReportANameWithOnePartDifferentAsSimilar() throws Exception {
+		PatientAndMatchQuality match = resultFor17(kiptogom("Kiptogom", "Otieno"), null);
+		
+		assertThat(match.getFieldResult(FieldMatchResult.NAME).getStatus(), is(FieldMatchStatus.SIMILAR));
+		assertThat(match.getFieldResult(FieldMatchResult.NAME).getScore(), is(1.0));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldReportABirthdateWithinTheRangeAsSimilar() throws Exception {
+		Person existingPatient = personService.getPerson(17);
+		Patient patient = new Patient();
+		patient.setBirthdate(new Date(existingPatient.getBirthdate().getTime() - 3600000L * 24 * 7));
+		
+		PatientAndMatchQuality match = resultFor17(patient, null);
+		
+		assertThat(match.getFieldResults().size(), is(1));
+		assertThat(match.getFieldResult(FieldMatchResult.BIRTHDATE).getStatus(), is(FieldMatchStatus.SIMILAR));
+		assertThat(match.getFieldResult(FieldMatchResult.BIRTHDATE).getScore(), is(match.getScore()));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldReportAnEstimatedAgeAsSimilar() throws Exception {
+		Person existingPatient = personService.getPerson(17);
+		Calendar birthdate = Calendar.getInstance();
+		birthdate.setTime(existingPatient.getBirthdate());
+		Map<String, Object> otherDataPoints = new HashMap<String, Object>();
+		otherDataPoints.put("birthdateYears", Calendar.getInstance().get(Calendar.YEAR) - birthdate.get(Calendar.YEAR));
+		
+		PatientAndMatchQuality match = resultFor17(new Patient(), otherDataPoints);
+		
+		assertThat(match.getFieldResult(FieldMatchResult.BIRTHDATE).getStatus(), is(FieldMatchStatus.SIMILAR));
+	}
+	
+	@Test
+	public void findSimilarPatients_shouldOnlyReportTheFieldsSearchedOn() throws Exception {
+		PatientAndMatchQuality match = resultFor17(kiptogom("Kiptogom", null), null);
+		
+		assertThat(match.getFieldResults().size(), is(1));
+		assertThat(match.getFieldResult(FieldMatchResult.NAME).getStatus(), is(FieldMatchStatus.MATCH));
+		assertThat(match.getFieldResult(FieldMatchResult.GENDER), is((FieldMatchResult) null));
+		assertThat(match.getFieldResult(FieldMatchResult.BIRTHDATE), is((FieldMatchResult) null));
+		assertThat(match.getFieldResult(FieldMatchResult.ADDRESS), is((FieldMatchResult) null));
 	}
 }
