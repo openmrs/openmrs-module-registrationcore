@@ -29,7 +29,7 @@ public class MpiCredentials {
 	}
 	
 	/**
-	 * Constructor with username & password
+	 * Constructor with username and password
 	 * 
 	 * @param username
 	 * @param password

@@ -62,7 +62,6 @@ public abstract class PatientActionListener implements SubscribableEventListener
 	 * Performs action based on messaged received.
 	 * 
 	 * @param message message that is received by the listener.
-	 * @return a list of classes that this can handle
 	 */
 	@Override
 	public void onMessage(final Message message) {

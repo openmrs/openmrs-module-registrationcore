@@ -391,7 +391,7 @@ public class RegistrationCoreServiceImpl extends BaseOpenmrsService implements R
 	/**
 	 * Imports a patient from the MPI based on the MPI identifier string provided.
 	 * 
-	 * @param personId person identifier of patient which should be imported
+	 * @param mpiPatientIdentifier identifier of the patient in the MPI which should be imported
 	 * @return Patient object that has been persisted locally
 	 * @should fail if more than one patient exits in the MPI for that specific identifier and
 	 *         identifier type
