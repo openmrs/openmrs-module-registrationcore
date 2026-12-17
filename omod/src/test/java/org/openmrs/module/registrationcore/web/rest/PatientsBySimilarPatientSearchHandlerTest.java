@@ -20,6 +20,7 @@ import org.openmrs.api.context.Context;
 import org.openmrs.module.idgen.SequentialIdentifierGenerator;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.openmrs.module.webservices.rest.web.RequestContext;
+import org.openmrs.module.webservices.rest.web.response.ConversionException;
 import org.openmrs.module.webservices.rest.web.response.ResourceDoesNotSupportOperationException;
 import org.openmrs.module.webservices.rest.web.v1_0.controller.MainResourceControllerTest;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -90,5 +91,32 @@ public class PatientsBySimilarPatientSearchHandlerTest extends MainResourceContr
 	@Test(expected = ResourceDoesNotSupportOperationException.class)
 	public void shouldGetAll() throws Exception {
 		super.shouldGetAll();
+	}
+	
+	private MockHttpServletRequest jarusWithBirthdate(String birthdate) {
+		MockHttpServletRequest req = request(RequestMethod.GET, getURI());
+		req.addParameter("matchSimilar", "true");
+		req.addParameter("givenname", "Jarus");
+		req.addParameter("familyname", "Rapondi");
+		req.addParameter("gender", "M");
+		req.addParameter("birthdate", birthdate);
+		return req;
+	}
+	
+	@Test
+	public void shouldFindPatientWithinOneYearOfBirthdate() throws Exception {
+		List<Object> patients = deserialize(handle(jarusWithBirthdate("1974-11-02"))).get("results");
+		assertThat(patients.size(), is(1));
+	}
+	
+	@Test
+	public void shouldNotFindPatientWithDistantBirthdate() throws Exception {
+		List<Object> patients = deserialize(handle(jarusWithBirthdate("1990-01-01"))).get("results");
+		assertThat(patients.size(), is(0));
+	}
+	
+	@Test(expected = ConversionException.class)
+	public void shouldRejectBadBirthdate() throws Exception {
+		handle(jarusWithBirthdate("02/11/1974"));
 	}
 }
