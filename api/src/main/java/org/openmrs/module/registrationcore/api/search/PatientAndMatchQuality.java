@@ -11,6 +11,7 @@ package org.openmrs.module.registrationcore.api.search;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 
@@ -22,6 +23,17 @@ import org.openmrs.Patient;
  * The results for {@link SimilarPatientSearchAlgorithm}.
  */
 public class PatientAndMatchQuality implements Comparable<PatientAndMatchQuality> {
+	
+	/**
+	 * Highest score first. A NaN score sorts before every number and a null score after every number.
+	 * Equal scores are ordered by ascending patient id, and a null id comes after a non-null id. Unlike
+	 * {@link #compareTo}, this accepts null scores. Like {@link #compareTo}, it is not consistent with
+	 * {@link #equals}, which compares only the patient.
+	 */
+	public static final Comparator<PatientAndMatchQuality> BEST_FIRST = Comparator
+	        .comparing(PatientAndMatchQuality::getScore, Comparator.nullsLast(Comparator.<Double> reverseOrder()))
+	        .thenComparing(match -> match.getPatient().getPatientId(),
+	            Comparator.nullsLast(Comparator.<Integer> naturalOrder()));
 	
 	private final Patient patient;
 	
@@ -38,10 +50,14 @@ public class PatientAndMatchQuality implements Comparable<PatientAndMatchQuality
 	/**
 	 * @param fieldResults optional per-field comparison results; null is treated as empty. Must not
 	 *            contain null elements or two results with the same field key
-	 * @throws IllegalArgumentException if fieldResults contains a null element or a duplicate field key
+	 * @throws IllegalArgumentException if patient is null, or if fieldResults contains a null element
+	 *             or a duplicate field key
 	 */
 	public PatientAndMatchQuality(Patient patient, Double score, List<String> matchedFields,
 	    List<FieldMatchResult> fieldResults) {
+		if (patient == null) {
+			throw new IllegalArgumentException("patient must not be null");
+		}
 		this.patient = patient;
 		this.score = score;
 		this.matchedFields = matchedFields;
